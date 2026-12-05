@@ -69,6 +69,19 @@
           p_email: r.email || null, p_city: r.city || null, p_requirement: r.requirement || null, p_campaign: r.campaign || null,
           p_created: r.created || null }));
       },
+      async metaSetup() { return ok(await db.rpc('meta_setup')); },
+      async setAppSecret(v) { ok(await db.rpc('set_meta_app_secret', { p_value: v })); },
+      async metaConnect(token) {
+        const s = (await db.auth.getSession()).data.session;
+        const res = await fetch(`${cfg.supabaseUrl}/functions/v1/meta-leads`, {
+          method: 'POST', headers: { 'content-type': 'application/json', apikey: cfg.supabaseKey, authorization: `Bearer ${s?.access_token}` },
+          body: JSON.stringify({ action: 'connect', token }),
+        }).catch(() => null);
+        const body = res ? await res.json().catch(() => ({})) : { error: 'No internet connection.' };
+        if (!res?.ok) throw new Error(body.error || 'Could not connect Meta.');
+        return body;
+      },
+      callbackUrl: `${cfg.supabaseUrl}/functions/v1/meta-leads`,
       subscribe(fn) {
         try { db.channel('leads').on('postgres_changes', { event: '*', schema: 'public', table: 'leads' }, fn).subscribe(); } catch (e) { /* live updates are a bonus */ }
       },
@@ -251,6 +264,10 @@
           campaign: r.campaign, source: 'meta', meta_lead_id: r.meta_id || null, created_at: r.created || undefined }, true);
         changed(); return L.id;
       },
+      async metaSetup() { return { verify_token: 'demo-verify-token', intake_key: 'demo', pages: [], app_secret_set: false, log: [] }; },
+      async setAppSecret() {},
+      async metaConnect() { throw new Error('In the demo nothing connects to Meta.'); },
+      callbackUrl: 'https://example.supabase.co/functions/v1/meta-leads',
       subscribe(fn) { listeners.push(fn); },
     };
   }

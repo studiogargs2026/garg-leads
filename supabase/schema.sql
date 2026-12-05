@@ -362,3 +362,46 @@ alter table public.leads add column if not exists followup_type text not null de
 create or replace function public.lead_followup_label(t text) returns text language sql immutable as $$
   select case t when 'showroom' then 'Showroom visit / selection' when 'site' then 'Site visit' else 'Call' end
 $$;
+-- Meta lead intake (Kirti 2026-12-05): see functions/meta-leads.
+create table if not exists public.meta_log (
+  id bigint generated always as identity primary key,
+  at timestamptz not null default now(),
+  ok boolean not null,
+  detail text,
+  lead_id bigint references public.leads on delete set null
+);
+alter table public.meta_log enable row level security;
+create policy meta_log_admin on public.meta_log for select to authenticated using (public.is_admin());
+grant select on public.meta_log to authenticated;
+insert into public.app_secrets (key, value) values
+  ('meta_verify_token', replace(gen_random_uuid()::text, '-', '')),
+  ('intake_key', replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', ''))
+on conflict (key) do nothing;
+
+-- What an admin needs on the Team screen to set up Meta: the verify token and intake key to paste into
+-- Meta or Make, which Pages are connected, and the latest deliveries. Page tokens are never shown.
+create or replace function public.meta_setup() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'Admins only'; end if;
+  return jsonb_build_object(
+    'verify_token', (select value from app_secrets where key = 'meta_verify_token'),
+    'intake_key', (select value from app_secrets where key = 'intake_key'),
+    'pages', coalesce((select value::jsonb from app_secrets where key = 'meta_pages'), '[]'::jsonb),
+    'app_secret_set', exists (select 1 from app_secrets where key = 'meta_app_secret'),
+    'log', coalesce((select jsonb_agg(x order by x.at desc) from (select at, ok, detail, lead_id from meta_log order by at desc limit 15) x), '[]'::jsonb));
+end;
+$$;
+revoke execute on function public.meta_setup() from public, anon;
+grant execute on function public.meta_setup() to authenticated;
+
+create or replace function public.set_meta_app_secret(p_value text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'Admins only'; end if;
+  insert into app_secrets (key, value) values ('meta_app_secret', trim(p_value))
+    on conflict (key) do update set value = excluded.value;
+end;
+$$;
+revoke execute on function public.set_meta_app_secret(text) from public, anon;
+grant execute on function public.set_meta_app_secret(text) to authenticated;

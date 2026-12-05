@@ -805,12 +805,48 @@ function staffForm(s) {
     try { await API.setPassword(s.email, v); toast('Password set'); sh.remove(); } catch (err) { fail(err); }
   };
 }
+// Admin: connect Meta Lead Ads so leads arrive by themselves (see README "Connect Meta").
+async function metaBox() {
+  const el = $('meta-box'); if (!el) return;
+  let m;
+  try { m = await API.metaSetup(); } catch (e) { el.innerHTML = '<h3>Meta Lead Ads: automatic</h3><p class="error small">Could not load the Meta settings.</p>'; return; }
+  const copy = (id, v) => `<div class="row" style="align-items:center;margin-bottom:8px"><input id="${id}" readonly value="${esc(v)}" style="margin:0;font-size:14px"><button class="secondary auto" type="button" data-copy="${id}">Copy</button></div>`;
+  el.innerHTML = `<h3>Meta Lead Ads: automatic ${m.pages.length ? '<span class="pill positive">Connected</span>' : '<span class="pill other">Not connected yet</span>'}</h3>
+    ${m.pages.length ? `<p class="small" style="margin-top:0">New leads from <b>${m.pages.map((p) => esc(p.name)).join(', ')}</b> come in by themselves within a minute.</p>` : '<p class="muted small" style="margin-top:0">Follow the steps I sent in the chat. These two values go into the Meta developer app (Webhooks):</p>'}
+    <label style="margin:0">Callback URL</label>${copy('m-url', API.callbackUrl)}
+    <label style="margin:0">Verify token</label>${copy('m-verify', m.verify_token || '')}
+    <label>Token from Meta (system user token) <input id="m-token" type="password" autocomplete="off" placeholder="Paste here"></label>
+    <button class="primary" id="m-connect" type="button">${m.pages.length ? 'Connect again' : 'Connect'}</button>
+    <details style="margin-top:12px"><summary class="small">App secret (optional, extra safety)</summary>
+      <p class="muted small">From the Meta app: App settings › Basic › App secret. ${m.app_secret_set ? 'One is saved.' : 'None saved yet.'}</p>
+      <div class="row"><input id="m-secret" type="password" autocomplete="off" style="margin:0"><button class="secondary auto" id="m-secret-go" type="button">Save</button></div></details>
+    ${m.log.length ? `<h3 style="margin:14px 0 6px">Latest from Meta</h3><ul class="timeline">${m.log.map((x) => `<li class="${x.ok ? '' : 'k-call'}"><div class="x">${x.ok ? '' : '⚠ '}${esc(x.detail)}${x.lead_id ? ` · <a href="#lead-${x.lead_id}">open</a>` : ''}</div><div class="t">${esc(ago(x.at))}</div></li>`).join('')}</ul>` : ''}`;
+  el.querySelectorAll('[data-copy]').forEach((b) => (b.onclick = async () => {
+    const inp = $(b.dataset.copy); inp.select();
+    try { await navigator.clipboard.writeText(inp.value); toast('Copied'); } catch (e) { toast('Select the text and copy it'); }
+  }));
+  $('m-connect').onclick = async (e) => {
+    const t = $('m-token').value.trim(); if (!t) return toast('Paste the token from Meta first.');
+    e.target.disabled = true; e.target.textContent = 'Connecting…';
+    try {
+      const r = await API.metaConnect(t);
+      toast(r.ok ? `Connected: ${r.pages.join(', ')}` : 'Not connected: ' + (r.failed || []).join('; '), 6000);
+    } catch (err) { fail(err); }
+    metaBox();
+  };
+  $('m-secret-go').onclick = async () => {
+    const v = $('m-secret').value.trim(); if (!v) return;
+    try { await API.setAppSecret(v); toast('App secret saved'); metaBox(); } catch (err) { fail(err); }
+  };
+}
+
 function viewTeam() {
   const team = S.staff.slice().sort((a, b) => Number(b.active) - Number(a.active) || a.full_name.localeCompare(b.full_name));
   const roleName = { admin: 'Admin', coordinator: 'Coordinator', sales: 'Salesperson' };
   const groups = [['positive', 'Positive'], ['negative', 'Negative'], ['other', 'Unanswered / other']];
   $('v-team').innerHTML = `
     <h1>Team and tools</h1>
+    ${isAdmin() ? `<div class="box" id="meta-box"><h3>Meta Lead Ads: automatic</h3><p class="muted small" style="margin:0">Loading…</p></div>` : ''}
     <div class="box">
       <h3>Bring in Meta leads</h3>
       <p class="muted small" style="margin-top:0">Until Meta is connected directly: in Meta Business Suite open Leads Center (or the lead form) and download the leads as CSV, then pick the file here. Leads already in the app are skipped.</p>
@@ -828,7 +864,7 @@ function viewTeam() {
       <h3>Team</h3>
       <p class="muted small" style="margin-top:0">Only people on this list can use the app. “In turn” means they get new Meta leads one by one (round robin).</p>
       ${team.map((s) => `<div class="staff-row ${s.active ? '' : 'off'}"><div class="main"><b>${esc(s.full_name)}</b><div class="muted small">${esc(roleName[s.role])} · ${esc(s.email)}${s.active ? '' : ' · switched off'}</div></div>
-        ${s.active && s.in_rotation ? '<span class="pill positive">In turn</span>' : ''}${isAdmin() ? `<button class="secondary auto" type="button" data-edit="${esc(s.id)}">Change</button>` : ''}</div>`).join('')}
+        ${s.is_owner ? '<span class="pill new">Owner</span>' : ''}${s.active && s.in_rotation ? '<span class="pill positive">In turn</span>' : ''}${isAdmin() ? `<button class="secondary auto" type="button" data-edit="${esc(s.id)}">Change</button>` : ''}</div>`).join('')}
       ${isAdmin() ? '<button class="primary" id="s-add" type="button" style="margin-top:12px">+ Add a person</button>' : '<p class="muted small">Ask an admin to add or change people.</p>'}
     </div>
     <div class="box">
@@ -839,6 +875,7 @@ function viewTeam() {
         ${isAdmin() ? `<div class="row" style="margin-top:6px"><input placeholder="New choice" data-new-opt="${st}" style="margin:0"><button class="secondary auto" type="button" data-add-opt="${st}">Add</button></div>` : ''}`).join('')}
     </div>
     <div class="box"><h3>Put the app on your phone</h3><p class="muted small" style="margin:0">Open this page in Chrome (Android) or Safari (iPhone), then tap the menu and “Add to Home screen”. Everyone in the team can do the same.</p></div>`;
+  if (isAdmin()) metaBox();
   $('imp-file').onchange = async (e) => {
     const file = e.target.files[0]; if (!file) return;
     try { const table = parseTable(await readText(file)); importPreview(table.length > 1 ? metaRows(table) : [], 'imp-out'); } catch (err) { $('imp-out').innerHTML = '<p class="error">Could not read this file.</p>'; }
