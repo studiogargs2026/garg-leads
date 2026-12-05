@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Garg Leads</title>
+  <meta name="theme-color" content="#0b5d57">
+  <meta name="color-scheme" content="light">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Garg Leads">
+  <link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+  <header class="bar">
+    <a class="brand" href="#today"><b>Garg Leads</b><small id="who"></small></a>
+    <span class="bar-right">
+      <button id="refresh" class="link" type="button" hidden aria-label="Refresh">↻</button>
+      <button id="logout" class="link" type="button" hidden>Log out</button>
+    </span>
+  </header>
+  <div id="demo-bar" class="demo-bar" hidden>
+    <span>Demo with sample leads. Nothing is saved.</span>
+    <label>See it as <select id="demo-as"></select></label>
+  </div>
+
+  <main>
+    <section id="v-loading" class="view"><p class="muted center">Opening…</p></section>
+
+    <section id="v-login" class="view" hidden>
+      <div class="login-card">
+        <h1>Garg Leads</h1>
+        <p class="muted">Every enquiry, every call and every follow-up in one place.</p>
+        <form id="login-form">
+          <label>Email <input type="email" name="email" autocomplete="username" required></label>
+          <label>Password <input type="password" name="password" autocomplete="current-password" minlength="8" required></label>
+          <button type="submit" class="primary wide" id="login-btn">Sign in</button>
+          <p id="login-error" class="error" hidden></p>
+        </form>
+        <p><button id="toggle-signup" class="link" type="button">First time here? Create your password</button></p>
+        <p class="muted small">Forgot your password? Ask your admin to set a new one.</p>
+      </div>
+    </section>
+
+    <section id="v-today" class="view" hidden></section>
+    <section id="v-leads" class="view" hidden></section>
+    <section id="v-calendar" class="view" hidden></section>
+    <section id="v-dash" class="view" hidden></section>
+    <section id="v-team" class="view" hidden></section>
+    <section id="v-lead" class="view" hidden></section>
+    <section id="v-add" class="view" hidden></section>
+  </main>
+
+  <a id="fab" class="fab" href="#add" hidden>+ Add lead</a>
+
+  <nav id="nav" class="nav" hidden>
+    <a href="#today" data-v="today"><span class="ico">◷</span>Today<i id="badge" class="badge" hidden></i></a>
+    <a href="#leads" data-v="leads"><span class="ico">☰</span>Leads</a>
+    <a href="#calendar" data-v="calendar"><span class="ico">▦</span>Calendar</a>
+    <a href="#dash" data-v="dash" class="mgr"><span class="ico">▤</span>Dashboard</a>
+    <a href="#team" data-v="team" class="mgr"><span class="ico">⚙</span>Team</a>
+  </nav>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <script src="vendor/supabase.js"></script>
+  <script src="config.js?v=1"></script>
+  <script src="data.js?v=1"></script>
+  <script src="app.js?v=1"></script>
+</body>
+</html>
