@@ -1,5 +1,5 @@
 // Keeps the app shell on the phone so it opens fast; lead data always comes fresh from the server.
-const CACHE = 'garg-leads-v1';
+const CACHE = 'garg-leads-v2';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'data.js', 'config.js', 'vendor/supabase.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png'];
 self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); });
 self.addEventListener('activate', (e) => e.waitUntil(

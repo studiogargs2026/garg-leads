@@ -4,7 +4,7 @@
 // The app (app.js) only calls window.API.
 
 (function () {
-  const LEAD_COLS = 'id,created_at,updated_at,name,phone,phone10,email,city,requirement,source,campaign,meta_lead_id,assigned_to,assigned_at,created_by,status,sub_status,next_followup,followup_time,followup_note,first_contact_at,last_contact_at,visited,visited_on,selection_done,quotation_given,quote_no,quote_amount,notes';
+  const LEAD_COLS = 'id,created_at,updated_at,name,phone,phone10,email,city,requirement,source,campaign,meta_lead_id,assigned_to,assigned_at,created_by,status,sub_status,next_followup,followup_time,followup_type,followup_note,first_contact_at,last_contact_at,visited,visited_on,selection_done,quotation_given,quote_no,quote_amount,notes';
 
   function live(cfg) {
     const db = supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey);
@@ -61,7 +61,7 @@
         return ok(await db.from('staff').insert(row).select().single());
       },
       async addOption(o) { ok(await db.from('lead_options').insert(o)); },
-      async updateOption(o) { ok(await db.from('lead_options').update({ closes: o.closes, sort: o.sort }).eq('status', o.status).eq('label', o.label)); },
+      async updateOption(o) { const { status, label, ...rest } = o; ok(await db.from('lead_options').update(rest).eq('status', o.status).eq('label', o.label)); },
       async deleteOption(o) { ok(await db.from('lead_options').delete().eq('status', o.status).eq('label', o.label)); },
       async assignWaiting() { return ok(await db.rpc('lead_assign_waiting')); },
       async importMeta(r) {
@@ -89,10 +89,10 @@
     ].map(([full_name, email, role, in_rotation], i) => ({ id: 's' + i, full_name, email, role, in_rotation, active: true,
       phone: '', last_assigned_at: null, created_at: iso(day(-90 + i)) }));
     const options = [];
-    const addOpts = (status, list) => list.forEach(([label, closes], i) => options.push({ status, label, closes, sort: i + 1 }));
-    addOpts('positive', [['Hot: wants to buy soon', false], ['Warm: interested, comparing', false], ['Cold: maybe later', false], ['Visit planned', false], ['Order won', true]]);
+    const addOpts = (status, list) => list.forEach(([label, closes, color], i) => options.push({ status, label, closes, sort: i + 1, color: color || '#64748b' }));
+    addOpts('positive', [['Hot: wants to buy soon', false, '#dc2626'], ['Warm: interested, comparing', false, '#f59e0b'], ['Cold: maybe later', false, '#2563eb'], ['Visit planned', false, '#0e7c74'], ['Order won', true, '#15803d']]);
     addOpts('negative', [['Not interested', true], ['Price too high', true], ['Bought elsewhere', true], ['Wrong number / fake', true], ['Outside our area', true], ['Order lost', true]]);
-    addOpts('other', [['Did not answer', false], ['Switched off / not reachable', false], ['Asked to call back', false], ['Other work (job, supplier, etc.)', true]]);
+    addOpts('other', [['Did not answer', false, '#ea580c'], ['Switched off / not reachable', false, '#ea580c'], ['Asked to call back', false, '#ea580c'], ['Other work (job, supplier, etc.)', true]]);
 
     const names = ['Rajesh Kumar', 'Anita Sharma', 'Vikas Agarwal', 'Meena Gupta', 'Sanjay Mehta', 'Kavita Singh', 'Deepak Jain', 'Ritu Malhotra',
       'Arun Verma', 'Sunita Rao', 'Manoj Tiwari', 'Pankaj Bansal', 'Shalini Kapoor', 'Gaurav Saxena', 'Nisha Arora', 'Ajay Chauhan', 'Rekha Mittal',
@@ -136,6 +136,7 @@
         requirement: pick(needs), source, campaign: source === 'meta' ? pick(campaigns) : source === 'scouted' ? pick(['Site visit, Vaishali Nagar', 'Builder list']) : null,
         meta_lead_id: null, assigned_to: owner?.id || null, assigned_at: owner ? iso(created) : null, created_by: null,
         status, sub_status: sub, next_followup: fu, followup_time: fu && rnd() < .4 ? '11:30' : null,
+        followup_type: fu && status === 'positive' && (sub === 'Visit planned' || rnd() < .3) ? (rnd() < .8 ? 'showroom' : 'site') : 'call',
         followup_note: fu ? pick(['Call after site check', 'Send catalogue first', 'Bring wife for selection', 'Wants price for 600x1200', null]) : null,
         first_contact_at: firstContact ? iso(firstContact) : null, last_contact_at: firstContact ? iso(firstContact) : null,
         visited, visited_on: visited ? ymd(day(-Math.floor(rnd() * age))) : null, selection_done: selection, quotation_given: quote,
@@ -170,8 +171,8 @@
       if (L.assigned_to !== old.assigned_to) { L.assigned_at = iso(new Date()); act(L.id, 'assign', L.assigned_to ? 'Given to ' + nm(L.assigned_to) : 'Taken back (no one)', me.id); }
       if (L.status !== old.status || L.sub_status !== old.sub_status) act(L.id, 'status', `Status: ${label(L.status)}${L.sub_status ? ' · ' + L.sub_status : ''}`, me.id);
       if (old.status === 'new' && L.status !== 'new' && !L.first_contact_at) L.first_contact_at = iso(new Date());
-      if (L.next_followup !== old.next_followup || L.followup_time !== old.followup_time)
-        act(L.id, 'followup', L.next_followup ? `Next follow-up ${L.next_followup}${L.followup_time ? ' ' + L.followup_time : ''}${L.followup_note ? ': ' + L.followup_note : ''}` : 'Follow-up cleared', me.id);
+      if (L.next_followup !== old.next_followup || L.followup_time !== old.followup_time || L.followup_type !== old.followup_type)
+        act(L.id, 'followup', L.next_followup ? `Next: ${({ call: 'Call', showroom: 'Showroom visit / selection', site: 'Site visit' })[L.followup_type || 'call']} on ${L.next_followup}${L.followup_time ? ' ' + L.followup_time : ''}${L.followup_note ? ': ' + L.followup_note : ''}` : 'Follow-up cleared', me.id);
       if (L.visited !== old.visited) { L.visited_on = L.visited ? ymd(new Date()) : null; act(L.id, 'progress', L.visited ? 'Visited the showroom' : 'Showroom visit unmarked', me.id); }
       if (L.selection_done !== old.selection_done) act(L.id, 'progress', L.selection_done ? 'Selection done' : 'Selection unmarked', me.id);
       if (L.quotation_given !== old.quotation_given || L.quote_no !== old.quote_no || L.quote_amount !== old.quote_amount)
@@ -180,7 +181,7 @@
     }
     function insert(row, meta) {
       const L = Object.assign({ email: null, city: null, requirement: null, campaign: null, meta_lead_id: null, status: 'new', sub_status: null,
-        next_followup: null, followup_time: null, followup_note: null, first_contact_at: null, last_contact_at: null, visited: false, visited_on: null,
+        next_followup: null, followup_time: null, followup_type: 'call', followup_note: null, first_contact_at: null, last_contact_at: null, visited: false, visited_on: null,
         selection_done: false, quotation_given: false, quote_no: null, quote_amount: null, notes: null, source: 'walkin', assigned_to: null }, row);
       L.id = nextLead++; L.created_at = L.created_at || iso(new Date()); L.updated_at = iso(new Date());
       L.phone10 = (L.phone || '').replace(/\D/g, '').slice(-10);

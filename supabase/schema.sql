@@ -196,10 +196,11 @@ begin
     insert into lead_activity (lead_id, by, kind, text) values (new.id, me, 'status',
       'Status: ' || lead_status_label(new.status) || coalesce(' · ' || nullif(new.sub_status, ''), ''));
   end if;
-  if new.next_followup is distinct from old.next_followup or new.followup_time is distinct from old.followup_time then
+  if new.next_followup is distinct from old.next_followup or new.followup_time is distinct from old.followup_time
+     or new.followup_type is distinct from old.followup_type then
     insert into lead_activity (lead_id, by, kind, text) values (new.id, me, 'followup',
       case when new.next_followup is null then 'Follow-up cleared'
-           else 'Next follow-up ' || to_char(new.next_followup, 'DD Mon YYYY') || coalesce(' ' || to_char(new.followup_time, 'HH12:MI AM'), '')
+           else 'Next: ' || lead_followup_label(new.followup_type) || ' on ' || to_char(new.next_followup, 'DD Mon YYYY') || coalesce(' ' || to_char(new.followup_time, 'HH12:MI AM'), '')
                 || coalesce(': ' || nullif(new.followup_note, ''), '') end);
   end if;
   if new.visited is distinct from old.visited then
@@ -347,3 +348,17 @@ alter table public.app_secrets enable row level security;
 
 -- Live updates in the app (new lead toasts, dashboards refreshing). Each person still only receives rows they may read.
 alter publication supabase_realtime add table public.leads;
+-- Kirti 2026-12-05 (2): colour per sub-status (hot red, warm amber, cold blue...), and what the next
+-- follow-up is: a call, the client coming to the showroom for selection, or a site visit.
+alter table public.lead_options add column if not exists color text not null default '#64748b' check (color ~ '^#[0-9a-fA-F]{6}$');
+update public.lead_options set color = case label
+  when 'Hot: wants to buy soon' then '#dc2626' when 'Warm: interested, comparing' then '#f59e0b'
+  when 'Cold: maybe later' then '#2563eb' when 'Visit planned' then '#0e7c74' when 'Order won' then '#15803d'
+  when 'Did not answer' then '#ea580c' when 'Switched off / not reachable' then '#ea580c' when 'Asked to call back' then '#ea580c'
+  else '#64748b' end;
+alter table public.leads add column if not exists followup_type text not null default 'call'
+  check (followup_type in ('call', 'showroom', 'site'));
+
+create or replace function public.lead_followup_label(t text) returns text language sql immutable as $$
+  select case t when 'showroom' then 'Showroom visit / selection' when 'site' then 'Site visit' else 'Call' end
+$$;

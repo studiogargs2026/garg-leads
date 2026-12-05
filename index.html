@@ -13,7 +13,7 @@
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Garg Leads">
-  <link rel="stylesheet" href="style.css?v=1">
+  <link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
   <header class="bar">
@@ -48,6 +48,7 @@
 
     <section id="v-today" class="view" hidden></section>
     <section id="v-leads" class="view" hidden></section>
+    <section id="v-board" class="view" hidden></section>
     <section id="v-calendar" class="view" hidden></section>
     <section id="v-dash" class="view" hidden></section>
     <section id="v-team" class="view" hidden></section>
@@ -60,16 +61,17 @@
   <nav id="nav" class="nav" hidden>
     <a href="#today" data-v="today"><span class="ico">◷</span>Today<i id="badge" class="badge" hidden></i></a>
     <a href="#leads" data-v="leads"><span class="ico">☰</span>Leads</a>
+    <a href="#board" data-v="board"><span class="ico">▥</span>Board</a>
     <a href="#calendar" data-v="calendar"><span class="ico">▦</span>Calendar</a>
-    <a href="#dash" data-v="dash" class="mgr"><span class="ico">▤</span>Dashboard</a>
+    <a href="#dash" data-v="dash" class="mgr"><span class="ico">▤</span>Reports</a>
     <a href="#team" data-v="team" class="mgr"><span class="ico">⚙</span>Team</a>
   </nav>
 
   <div id="toast" class="toast" role="status" hidden></div>
 
   <script src="vendor/supabase.js"></script>
-  <script src="config.js?v=1"></script>
-  <script src="data.js?v=1"></script>
-  <script src="app.js?v=1"></script>
+  <script src="config.js?v=2"></script>
+  <script src="data.js?v=2"></script>
+  <script src="app.js?v=2"></script>
 </body>
 </html>

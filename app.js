@@ -29,6 +29,7 @@ const SOURCE = { meta: 'Meta ad', walkin: 'Walk-in', scouted: 'Scouted', referra
 
 const S = { me: null, staff: [], byId: {}, options: [], leads: [], dup: new Set(), view: null, ready: false,
   f: { q: '', status: 'open', sub: '', source: '', person: '', flag: '', sort: 'new', shown: 150 },
+  board: { source: 'meta', camp: '', period: '30', person: '' },
   person: '', calMonth: null, calDay: today(), period: '30', justCalled: null, known: null };
 try { Object.assign(S.f, JSON.parse(localStorage.getItem('leads-filters') || '{}'), { shown: 150 }); } catch (e) { /* no storage */ }
 
@@ -78,7 +79,7 @@ function reloadSoon() {
   reloadTimer = setTimeout(async () => {
     try {
       setLeads(await API.leads());
-      if (['today', 'leads', 'calendar', 'dash'].includes(S.view)) route();
+      if (['today', 'leads', 'board', 'calendar', 'dash'].includes(S.view)) route();
     } catch (e) { /* next change will try again */ }
   }, 700);
 }
@@ -91,7 +92,7 @@ function badge() {
 }
 
 // ---------------- routing ----------------
-const VIEWS = ['loading', 'login', 'today', 'leads', 'calendar', 'dash', 'team', 'lead', 'add'];
+const VIEWS = ['loading', 'login', 'today', 'leads', 'board', 'calendar', 'dash', 'team', 'lead', 'add'];
 function showView(v) {
   S.view = v;
   VIEWS.forEach((x) => ($('v-' + x).hidden = x !== v));
@@ -106,12 +107,12 @@ function route() {
   const h = location.hash.replace('#', '') || 'today';
   const m = /^lead-(\d+)$/.exec(h);
   if (m) return viewLead(Number(m[1]));
-  const v = ['today', 'leads', 'calendar', 'dash', 'team', 'add'].includes(h) ? h : 'today';
+  const v = ['today', 'leads', 'board', 'calendar', 'dash', 'team', 'add'].includes(h) ? h : 'today';
   if ((v === 'dash' || v === 'team') && !isMgr()) { location.hash = '#today'; return; }
   const keepScroll = S.view === v;
   const y = window.scrollY;
   showView(v);
-  ({ today: viewToday, leads: viewLeads, calendar: viewCalendar, dash: viewDash, team: viewTeam, add: viewAdd })[v]();
+  ({ today: viewToday, leads: viewLeads, board: viewBoard, calendar: viewCalendar, dash: viewDash, team: viewTeam, add: viewAdd })[v]();
   if (keepScroll) window.scrollTo(0, y); else window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', route);
@@ -122,9 +123,20 @@ function personSelect(id, value, allLabel = 'Everyone') {
   return `<select id="${id}"><option value="">${allLabel}</option>${sales.map((s) =>
     `<option value="${esc(s.id)}" ${value === s.id ? 'selected' : ''}>${esc(s.full_name)}</option>`).join('')}</select>`;
 }
-function statusPill(l) {
-  return `<span class="pill ${esc(l.status)}">${esc(l.sub_status || STATUS[l.status])}</span>`;
+const STATUS_COLOR = { new: '#0e7c74', positive: '#15803d', negative: '#64748b', other: '#ea580c' };
+const FU = { call: { label: 'Call', long: 'Next call', color: '#0e7c74' },
+  showroom: { label: 'Showroom visit', long: 'Coming to the showroom / selection', color: '#ea580c' },
+  site: { label: 'Site visit', long: 'Site visit', color: '#2563eb' } };
+function colorOf(l) {
+  const o = l.sub_status && S.options.find((x) => x.status === l.status && x.label === l.sub_status);
+  return /^#[0-9a-f]{6}$/i.test(o?.color || '') ? o.color : STATUS_COLOR[l.status] || '#64748b';
 }
+function statusPill(l) {
+  const c = colorOf(l);
+  return `<span class="pill" style="background:${c}1f;color:${c}"><i class="dot" style="background:${c}"></i>${esc(l.sub_status || STATUS[l.status])}</span>`;
+}
+const fuTag = (l) => l.next_followup && isOpen(l) && l.followup_type && l.followup_type !== 'call'
+  ? `<span class="pill" style="background:${FU[l.followup_type].color}1f;color:${FU[l.followup_type].color}">${esc(FU[l.followup_type].label)}</span>` : '';
 function flags(l) {
   return `<span class="flags" title="Visited, Selection, Quotation"><span class="flag ${l.visited ? 'on' : ''}">V</span><span class="flag ${l.selection_done ? 'on' : ''}">S</span><span class="flag ${l.quotation_given ? 'on' : ''}">Q</span></span>`;
 }
@@ -142,9 +154,9 @@ function card(l, opt = {}) {
     isMgr() ? '👤 ' + esc(l.assigned_to ? nameOf(l.assigned_to) : 'Not given yet') : '',
   ].filter(Boolean);
   const note = l.next_followup && l.followup_note && isOpen(l) ? `<span>📝 ${esc(l.followup_note)}</span>` : l.requirement ? `<span>${esc(l.requirement)}</span>` : '';
-  return `<li class="lead s-${esc(l.status)}">
+  return `<li class="lead" style="border-left-color:${colorOf(l)}">
     <a class="main" href="#lead-${l.id}" style="color:inherit;text-decoration:none">
-      <div class="name">${esc(l.name)} ${statusPill(l)} ${S.dup.has(l.phone10) ? '<span class="pill dup">Repeat number</span>' : ''}</div>
+      <div class="name">${esc(l.name)} ${statusPill(l)} ${fuTag(l)} ${S.dup.has(l.phone10) ? '<span class="pill dup">Repeat number</span>' : ''}</div>
       <div class="meta">${bits.map((b) => `<span>${b}</span>`).join('')}${flags(l)}</div>
       <div class="meta">${note}</div>
     </a>
@@ -164,9 +176,9 @@ document.addEventListener('click', (e) => {
   API.log(id, kind, kind === 'call' ? 'Called' : 'WhatsApp message', S.me.id).catch(() => {});
   const l = S.leads.find((x) => x.id === id);
   if (l) l.last_contact_at = new Date().toISOString();
-  S.justCalled = kind === 'call' ? id : null;
+  S.justCalled = id;
   if (location.hash !== '#lead-' + id) setTimeout(() => (location.hash = '#lead-' + id), 400);
-  else if (kind === 'call') setTimeout(() => viewLead(id), 400);
+  else setTimeout(() => viewLead(id), 400);
 });
 
 // ---------------- Today ----------------
@@ -179,6 +191,7 @@ function viewToday() {
   const L = scope().filter(isOpen);
   const overdue = L.filter((l) => l.next_followup && l.next_followup < t).sort(byFollow);
   const due = L.filter((l) => l.next_followup === t).sort(byFollow);
+  const visits = due.filter((l) => l.followup_type !== 'call');
   const fresh = L.filter((l) => l.status === 'new' && l.assigned_to).sort((a, b) => (a.assigned_at || a.created_at).localeCompare(b.assigned_at || b.created_at));
   const nodate = L.filter((l) => l.status !== 'new' && !l.next_followup);
   const soon = L.filter((l) => l.next_followup > t && l.next_followup <= addDays(t, 7)).sort(byFollow);
@@ -189,7 +202,7 @@ function viewToday() {
     ${isMgr() ? `<label>Whose calls ${personSelect('t-person', S.person, 'Everyone')}</label>` : ''}
     <div class="stats">
       <a class="stat red" href="#t-overdue" style="color:inherit;text-decoration:none"><b>${overdue.length}</b><span>Overdue follow-ups</span></a>
-      <a class="stat orange" href="#t-due" style="color:inherit;text-decoration:none"><b>${due.length}</b><span>Due today</span></a>
+      <a class="stat orange" href="#t-due" style="color:inherit;text-decoration:none"><b>${due.length}</b><span>Due today${visits.length ? ` (${visits.length} visit${visits.length > 1 ? 's' : ''})` : ''}</span></a>
       <a class="stat" href="#t-new" style="color:inherit;text-decoration:none"><b>${fresh.length}</b><span>New, not called yet</span></a>
       ${isMgr() ? `<a class="stat red" href="#t-wait" style="color:inherit;text-decoration:none"><b>${waiting.length}</b><span>Waiting for a salesperson</span></a>` : `<div class="stat"><b>${nodate.length}</b><span>Need a next date</span></div>`}
     </div>
@@ -201,8 +214,9 @@ function viewToday() {
         <select data-give="${l.id}" style="width:auto;max-width:44%;margin:0"><option value="">Give to…</option>${S.staff.filter((s) => s.active).map((s) => `<option value="${esc(s.id)}">${esc(s.full_name)}</option>`).join('')}</select></li>`).join('')}</ul>` : ''}
     <h2 id="t-overdue" class="red">Overdue <span class="count">${overdue.length}</span></h2>
     ${list(overdue, { empty: 'No overdue follow-ups. Well done.' })}
-    <h2 id="t-due" class="orange">Due today <span class="count">${due.length}</span></h2>
-    ${list(due, { empty: 'No follow-ups for today.' })}
+    ${visits.length ? `<h2 class="orange">Coming to the showroom or site visit today <span class="count">${visits.length}</span></h2>${list(visits)}` : ''}
+    <h2 id="t-due" class="orange">${visits.length ? 'Calls due today' : 'Due today'} <span class="count">${due.length - visits.length}</span></h2>
+    ${list(due.filter((l) => l.followup_type === 'call'), { empty: 'No calls due today.' })}
     <h2 id="t-new">New leads to call <span class="count">${fresh.length}</span></h2>
     ${list(fresh, { when: 'age', empty: 'Every new lead has been called.' })}
     ${nodate.length ? `<h2>Need a next follow-up date <span class="count">${nodate.length}</span></h2>${list(nodate.slice(0, 50))}` : ''}
@@ -284,15 +298,15 @@ function viewCalendar() {
   const first = new Date(y, m - 1, 1);
   const start = new Date(y, m - 1, 1 - ((first.getDay() + 6) % 7));       // weeks start on Monday
   const L = scope().filter((l) => isOpen(l) && l.next_followup);
-  const per = {};
-  L.forEach((l) => (per[l.next_followup] = (per[l.next_followup] || 0) + 1));
+  const per = {}, perV = {};
+  L.forEach((l) => { const m = l.followup_type === 'call' ? per : perV; m[l.next_followup] = (m[l.next_followup] || 0) + 1; });
   const cells = [];
   for (let i = 0; i < 42; i++) {
     const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
-    const k = ymd(d), n = per[k] || 0;
+    const k = ymd(d), n = per[k] || 0, v = perV[k] || 0;
     if (i >= 35 && d.getMonth() !== m - 1) break;
     cells.push(`<button type="button" data-day="${k}" class="${d.getMonth() !== m - 1 ? 'out' : ''} ${k === t ? 'today' : ''} ${k === S.calDay ? 'sel' : ''}">
-      <span>${d.getDate()}</span>${n ? `<i class="${k < t ? 'late' : ''}">${n}</i>` : '<span></span>'}</button>`);
+      <span>${d.getDate()}</span><span class="cnts">${n ? `<i class="${k < t ? 'late' : ''}" title="Calls">${n}</i>` : ''}${v ? `<i class="v" title="Visits">${v}</i>` : ''}</span></button>`);
   }
   const dayLeads = L.filter((l) => l.next_followup === S.calDay).sort(byFollow);
   const title = first.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
@@ -301,14 +315,57 @@ function viewCalendar() {
       <h1 style="margin:0">${esc(title)}</h1><button class="secondary" id="c-next" type="button" aria-label="Next month">›</button></div>
     ${isMgr() ? `<label style="margin-top:10px">Whose follow-ups ${personSelect('c-person', S.person)}</label>` : ''}
     <div class="cal">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => `<div class="dow">${d}</div>`).join('')}${cells.join('')}</div>
-    <p class="row" style="margin-top:8px"><button class="link auto" id="c-today" type="button">Go to today</button></p>
-    <h2>${S.calDay === t ? 'Today' : esc(fmtDay(S.calDay))} <span class="count">${dayLeads.length}</span></h2>
-    ${list(dayLeads, { empty: 'No follow-ups on this day.' })}`;
+    <p class="row" style="margin-top:8px"><span class="muted small auto"><i class="key" style="background:var(--soft);color:var(--teal)">2</i> calls · <i class="key" style="background:#fff1e7;color:#ea580c">1</i> showroom or site visits</span><button class="link auto" id="c-today" type="button" style="margin-left:auto">Go to today</button></p>
+    ${dayLeads.some((l) => l.followup_type !== 'call') ? `<h2 class="orange">${S.calDay === t ? 'Today' : esc(fmtDay(S.calDay))}: visits <span class="count">${dayLeads.filter((l) => l.followup_type !== 'call').length}</span></h2>${list(dayLeads.filter((l) => l.followup_type !== 'call'))}` : ''}
+    <h2>${S.calDay === t ? 'Today' : esc(fmtDay(S.calDay))}: calls <span class="count">${dayLeads.filter((l) => l.followup_type === 'call').length}</span></h2>
+    ${list(dayLeads.filter((l) => l.followup_type === 'call'), { empty: 'No calls on this day.' })}`;
   const move = (n) => { const d = new Date(y, m - 1 + n, 1); S.calMonth = ymd(d).slice(0, 7); viewCalendar(); };
   $('c-prev').onclick = () => move(-1); $('c-next').onclick = () => move(1);
   $('c-today').onclick = () => { S.calMonth = t.slice(0, 7); S.calDay = t; viewCalendar(); };
   document.querySelectorAll('[data-day]').forEach((b) => (b.onclick = () => { S.calDay = b.dataset.day; viewCalendar(); }));
   const p = $('c-person'); if (p) p.onchange = () => { S.person = p.value; viewCalendar(); };
+}
+
+// ---------------- Board: Meta (or any source) leads by result ----------------
+function viewBoard() {
+  const b = S.board;
+  let L = isMgr() ? S.leads : mine();
+  if (b.source) L = L.filter((l) => l.source === b.source);
+  const camps = [...new Set(L.map((l) => l.campaign).filter(Boolean))].sort();
+  if (b.camp) L = L.filter((l) => (l.campaign || '') === b.camp);
+  if (isMgr() && b.person) L = L.filter((l) => l.assigned_to === b.person);
+  if (b.period !== 'all') { const from = addDays(today(), -Number(b.period)); L = L.filter((l) => ymd(new Date(l.created_at)) >= from); }
+  const cols = [['new', 'New, not called'], ['positive', 'Positive'], ['other', 'Unanswered / other'], ['negative', 'Negative']];
+  const total = L.length || 1;
+  const order = (st) => (x, y) => {
+    const ix = (l) => { const i = S.options.findIndex((o) => o.status === st && o.label === l.sub_status); return i < 0 ? 999 : S.options[i].sort; };
+    return ix(x) - ix(y) || y.created_at.localeCompare(x.created_at);
+  };
+  const mini = (l) => `<a class="bcard" href="#lead-${l.id}" style="border-left-color:${colorOf(l)}">
+    <b>${esc(l.name)}</b>${l.sub_status ? `<span class="pill" style="background:${colorOf(l)}1f;color:${colorOf(l)}"><i class="dot" style="background:${colorOf(l)}"></i>${esc(l.sub_status)}</span>` : ''}
+    <span class="muted small">${esc(l.campaign || SOURCE[l.source])}${isMgr() ? ' · ' + esc(l.assigned_to ? nameOf(l.assigned_to) : 'Not given') : ''}</span>
+    ${l.next_followup && isOpen(l) ? `<span class="small ${l.next_followup < today() ? 'error' : 'muted'}">${esc(FU[l.followup_type || 'call'].label)}: ${esc(fmtDay(l.next_followup))}</span>` : ''}</a>`;
+  const subCounts = (st, arr) => S.options.filter((o) => o.status === st).map((o) => [o, arr.filter((l) => l.sub_status === o.label).length]).filter(([, n]) => n);
+  $('v-board').innerHTML = `
+    <h1>Board</h1>
+    <div class="filters">
+      <select id="b-source"><option value="">All sources</option>${Object.entries(SOURCE).map(([v, t]) => `<option value="${v}" ${b.source === v ? 'selected' : ''}>${t} leads</option>`).join('')}</select>
+      <select id="b-camp"><option value="">Every ad / campaign</option>${camps.map((c) => `<option ${b.camp === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+      <select id="b-period">${[['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days'], ['all', 'All time']].map(([v, t]) => `<option value="${v}" ${b.period === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
+      ${isMgr() ? personSelect('b-person', b.person) : ''}
+    </div>
+    <div class="stack-bar" role="img" aria-label="Share of leads by result">${cols.map(([st]) => { const n = L.filter((l) => l.status === st).length; return n ? `<span style="width:${(100 * n) / total}%;background:${STATUS_COLOR[st]}"></span>` : ''; }).join('')}</div>
+    <p class="muted small">${L.length} lead${L.length === 1 ? '' : 's'} · ${cols.map(([st, lab]) => `${esc(lab.replace(', not called', ''))} ${pct(L.filter((l) => l.status === st).length, L.length)}`).join(' · ')}</p>
+    <div class="board">${cols.map(([st, lab]) => {
+      const arr = L.filter((l) => l.status === st).sort(order(st));
+      const sc = subCounts(st, arr);
+      return `<section class="bcol"><h3 style="border-top-color:${STATUS_COLOR[st]}">${esc(lab)} <span class="count">${arr.length}</span></h3>
+        ${sc.length ? `<div class="subsum">${sc.map(([o, n]) => `<span><i class="dot" style="background:${o.color}"></i>${esc(o.label.split(':')[0])} ${n}</span>`).join('')}</div>` : ''}
+        <div class="bcards">${arr.slice(0, 200).map(mini).join('') || '<p class="muted small center">None</p>'}</div></section>`;
+    }).join('')}</div>`;
+  [['b-source', 'source'], ['b-camp', 'camp'], ['b-period', 'period'], ['b-person', 'person']].forEach(([id, k]) => {
+    const el = $(id); if (el) el.onchange = () => { b[k] = el.value; if (k === 'source') b.camp = ''; viewBoard(); };
+  });
 }
 
 // ---------------- Dashboard ----------------
@@ -421,13 +478,14 @@ async function viewLead(id) {
 
     <div class="box" id="l-status">
       <h3>How did it go?</h3>
-      ${called || l.status === 'new' ? '<p class="nudge">Pick the result of the call, then set the next follow-up date.</p>' : ''}
+      ${isOpen(l) ? `<button class="primary wide" id="l-done" type="button" style="margin-bottom:12px">${l.status === 'new' ? 'Record the first call' : 'Follow-up done: record it and set the next date'}</button>` : ''}
       <div class="seg">${['positive', 'negative', 'other'].map((st) => `<button type="button" data-st="${st}" class="${st} ${l.status === st ? 'on' : ''}">${STATUS[st]}</button>`).join('')}</div>
       ${l.status !== 'new' ? `<div class="chips">${opts(l.status).map((o) => `<button type="button" class="chip ${l.sub_status === o.label ? 'on' : ''}" data-sub="${esc(o.label)}">${esc(o.label)}</button>`).join('')}</div>` : ''}
     </div>
 
     <div class="box">
       <h3>Next follow-up ${l.next_followup && l.next_followup < t && isOpen(l) ? '<span class="pill dup">Overdue</span>' : ''}</h3>
+      <div class="seg" style="margin-bottom:10px">${Object.entries(FU).map(([k, f]) => `<button type="button" data-fut="${k}" class="${(l.followup_type || 'call') === k ? 'on' : ''}" style="${(l.followup_type || 'call') === k ? `background:${f.color};border-color:${f.color};color:#fff` : ''}">${esc(f.label)}</button>`).join('')}</div>
       <div class="chips" style="margin:0 0 10px">${[['Tomorrow', 1], ['In 2 days', 2], ['In 3 days', 3], ['Next week', 7], ['In 2 weeks', 14]].map(([lab, n]) => `<button type="button" class="chip" data-in="${n}">${lab}</button>`).join('')}</div>
       <div class="row"><label>Date <input type="date" id="l-fu" value="${esc(l.next_followup || '')}"></label><label>Time (optional) <input type="time" id="l-fut" value="${esc((l.followup_time || '').slice(0, 5))}"></label></div>
       <label>What to do <input id="l-fun" value="${esc(l.followup_note || '')}" placeholder="e.g. Send catalogue, confirm Sunday visit"></label>
@@ -477,7 +535,7 @@ async function viewLead(id) {
   box.querySelectorAll('[data-st]').forEach((b) => (b.onclick = () => {
     const st = b.dataset.st;
     if (st === l.status) return;
-    reopen({ status: st, sub_status: null }, `Marked ${STATUS[st]}. Now pick the detail.`);
+    followupSheet(l, () => viewLead(id), false, st);
   }));
   box.querySelectorAll('[data-sub]').forEach((b) => (b.onclick = () => {
     const sub = b.dataset.sub;
@@ -486,6 +544,9 @@ async function viewLead(id) {
     if (o?.closes && patch.sub_status) patch.next_followup = null;           // a finished lead needs no follow-up
     reopen(patch, o?.closes && patch.sub_status ? 'Saved. This lead is now closed.' : 'Saved');
   }));
+  box.querySelectorAll('[data-fut]').forEach((b) => (b.onclick = () => reopen({ followup_type: b.dataset.fut }, FU[b.dataset.fut].long)));
+  const done = $('l-done'); if (done) done.onclick = () => followupSheet(l, () => viewLead(id));
+  if (called && isOpen(l)) followupSheet(l, () => viewLead(id), true);
   box.querySelectorAll('[data-in]').forEach((b) => (b.onclick = () => reopen({ next_followup: addDays(t, Number(b.dataset.in)) }, 'Follow-up set')));
   $('l-fu').onchange = () => reopen({ next_followup: $('l-fu').value || null }, 'Follow-up set');
   $('l-fut').onchange = () => save({ followup_time: $('l-fut').value || null });
@@ -510,6 +571,64 @@ async function viewLead(id) {
   const del = $('l-del'); if (del) del.onclick = () => confirmSheet(`Delete ${l.name}? This removes the lead and its history.`, 'Delete', async () => {
     try { await API.deleteLead(id); S.leads = S.leads.filter((x) => x.id !== id); setLeads(S.leads); toast('Deleted'); location.hash = '#leads'; } catch (e) { fail(e); }
   });
+}
+
+// After a call or a follow-up: what happened, and the next date. The next date is required unless the
+// result closes the lead (order won, negative...), so no open lead is left without a follow-up.
+function followupSheet(l, onDone, afterCall = false, preset = null) {
+  const t = today();
+  const st = { status: preset || (l.status === 'new' ? '' : l.status), sub: preset && preset !== l.status ? '' : l.status === 'new' ? '' : (l.sub_status || ''),
+    type: l.followup_type || 'call', date: '', time: '', next: '' };
+  const sh = sheet('<div id="fs"></div>');
+  const closing = () => st.status === 'negative' || !!S.options.find((o) => o.status === st.status && o.label === st.sub && o.closes);
+  const draw = () => {
+    const subs = S.options.filter((o) => o.status === st.status);
+    const ok = st.status && (closing() || st.date);
+    sh.querySelector('#fs').innerHTML = `
+      <h2 style="margin-top:0">${afterCall ? 'How did the call go?' : 'Follow-up done'} <span class="muted small" style="font-weight:400">${esc(l.name)}</span></h2>
+      <div class="seg">${['positive', 'negative', 'other'].map((x) => `<button type="button" data-fs-st="${x}" class="${x} ${st.status === x ? 'on' : ''}">${STATUS[x]}</button>`).join('')}</div>
+      ${st.status ? `<div class="chips">${subs.map((o) => `<button type="button" class="chip" data-fs-sub="${esc(o.label)}" style="${st.sub === o.label ? `background:${o.color};border-color:${o.color};color:#fff;font-weight:600` : `border-color:${o.color}55`}"><i class="dot" style="background:${st.sub === o.label ? '#fff' : o.color}"></i>${esc(o.label)}</button>`).join('')}</div>` : ''}
+      <label style="margin-top:12px">What happened (optional) <input id="fs-what" placeholder="e.g. Wants 600x1200 matt, budget 2 lakh" value="${esc(st.what || '')}"></label>
+      ${st.status && closing() ? '<p class="nudge">This closes the lead, so no next date is needed.</p>' : `
+      <h3 style="margin:14px 0 8px">Next follow-up <span class="muted small" style="font-weight:400">(required)</span></h3>
+      <div class="seg" style="margin-bottom:8px">${Object.entries(FU).map(([k, f]) => `<button type="button" data-fs-type="${k}" style="${st.type === k ? `background:${f.color};border-color:${f.color};color:#fff` : ''}">${esc(f.label)}</button>`).join('')}</div>
+      <div class="chips" style="margin:0 0 8px">${[['Tomorrow', 1], ['In 2 days', 2], ['In 3 days', 3], ['Next week', 7], ['In 2 weeks', 14]].map(([lab, n]) => `<button type="button" class="chip ${st.date === addDays(t, n) ? 'on' : ''}" data-fs-in="${n}">${lab}</button>`).join('')}</div>
+      <div class="row"><label>Date <input type="date" id="fs-date" min="${t}" value="${esc(st.date)}"></label><label>Time (optional) <input type="time" id="fs-time" value="${esc(st.time)}"></label></div>
+      <label>What to do next <input id="fs-next" value="${esc(st.next)}" placeholder="${st.type === 'call' ? 'e.g. Send catalogue, then call' : 'e.g. Coming with family for selection'}"></label>`}
+      <div class="row" style="margin-top:8px"><button class="secondary" type="button" data-fs-cancel>Later</button>
+        <button class="primary" type="button" data-fs-save ${ok ? '' : 'disabled'}>${!st.status ? 'Pick how it went' : ok ? 'Save' : 'Pick the next date'}</button></div>`;
+    const q = (sel) => sh.querySelectorAll(sel);
+    const keep = () => { st.what = sh.querySelector('#fs-what').value; const n = sh.querySelector('#fs-next'); if (n) st.next = n.value; const tm = sh.querySelector('#fs-time'); if (tm) st.time = tm.value; };
+    q('[data-fs-st]').forEach((b) => (b.onclick = () => { keep(); if (st.status !== b.dataset.fsSt) { st.status = b.dataset.fsSt; st.sub = ''; } draw(); }));
+    q('[data-fs-sub]').forEach((b) => (b.onclick = () => {
+      keep(); st.sub = st.sub === b.dataset.fsSub ? '' : b.dataset.fsSub;
+      if (st.sub === 'Visit planned' && st.type === 'call') st.type = 'showroom';
+      if (!st.date && st.status === 'other') st.date = addDays(t, 1);
+      draw();
+    }));
+    q('[data-fs-type]').forEach((b) => (b.onclick = () => { keep(); st.type = b.dataset.fsType; draw(); }));
+    q('[data-fs-in]').forEach((b) => (b.onclick = () => { keep(); st.date = addDays(t, Number(b.dataset.fsIn)); draw(); }));
+    const d = sh.querySelector('#fs-date'); if (d) d.onchange = () => { keep(); st.date = d.value; draw(); };
+    sh.querySelector('[data-fs-cancel]').onclick = () => sh.remove();
+    sh.querySelector('[data-fs-save]').onclick = async (e) => {
+      keep();
+      if (!st.status || (!closing() && !st.date)) return;
+      e.target.disabled = true;
+      const patch = { status: st.status, sub_status: st.sub || null };
+      if (closing()) Object.assign(patch, { next_followup: null, followup_time: null, followup_note: null });
+      else Object.assign(patch, { next_followup: st.date, followup_time: st.time || null, followup_type: st.type, followup_note: st.next.trim() || null });
+      try {
+        if (st.what && st.what.trim()) await API.log(l.id, 'note', st.what.trim(), S.me.id);
+        const nl = await API.updateLead(l.id, patch);
+        const j = S.leads.findIndex((x) => x.id === l.id); if (j >= 0) S.leads[j] = nl;
+        setLeads(S.leads);
+        sh.remove();
+        toast(closing() ? 'Saved. Lead closed.' : `Saved. Next: ${FU[st.type].label.toLowerCase()} on ${fmtDay(st.date)}`, 3000);
+        onDone && onDone();
+      } catch (err) { fail(err); e.target.disabled = false; }
+    };
+  };
+  draw();
 }
 
 function sheet(html) {
@@ -714,8 +833,8 @@ function viewTeam() {
     </div>
     <div class="box">
       <h3>Sub-statuses</h3>
-      <p class="muted small" style="margin-top:0">The choices under Positive, Negative and Unanswered / other. “Closes the lead” takes it off the open lists (an order won or lost).</p>
-      ${groups.map(([st, lab]) => `<h2 style="margin-top:14px">${lab}</h2>${S.options.filter((o) => o.status === st).map((o) => `<div class="opt-row"><span>${esc(o.label)}</span>
+      <p class="muted small" style="margin-top:0">The choices under Positive, Negative and Unanswered / other, each with its colour (hot red, warm amber, cold blue). “Closes” takes the lead off the open lists (an order won or lost).</p>
+      ${groups.map(([st, lab]) => `<h2 style="margin-top:14px">${lab}</h2>${S.options.filter((o) => o.status === st).map((o) => `<div class="opt-row">${isAdmin() ? `<input type="color" value="${esc(o.color || '#64748b')}" data-color="${esc(st)}|${esc(o.label)}" aria-label="Colour" style="width:40px;height:32px;padding:2px;margin:0;flex:none">` : `<i class="dot" style="background:${esc(o.color || '#64748b')}"></i>`}<span>${esc(o.label)}</span>
         ${isAdmin() ? `<label class="check small" style="min-height:0"><input type="checkbox" data-closes="${esc(st)}|${esc(o.label)}" ${o.closes ? 'checked' : ''}> Closes</label><button class="link danger" type="button" data-del-opt="${esc(st)}|${esc(o.label)}">Remove</button>` : (o.closes ? '<span class="pill">Closes</span>' : '')}</div>`).join('')}
         ${isAdmin() ? `<div class="row" style="margin-top:6px"><input placeholder="New choice" data-new-opt="${st}" style="margin:0"><button class="secondary auto" type="button" data-add-opt="${st}">Add</button></div>` : ''}`).join('')}
     </div>
@@ -730,6 +849,9 @@ function viewTeam() {
   const split = (v) => { const i = v.indexOf('|'); return { status: v.slice(0, i), label: v.slice(i + 1) }; };
   document.querySelectorAll('[data-closes]').forEach((c) => (c.onchange = async () => {
     try { await API.updateOption({ ...split(c.dataset.closes), closes: c.checked }); S.options = await API.options(); toast('Saved'); } catch (e) { fail(e); }
+  }));
+  document.querySelectorAll('[data-color]').forEach((c) => (c.onchange = async () => {
+    try { await API.updateOption({ ...split(c.dataset.color), color: c.value }); S.options = await API.options(); toast('Colour saved'); } catch (e) { fail(e); }
   }));
   document.querySelectorAll('[data-del-opt]').forEach((b) => (b.onclick = async () => {
     try { await API.deleteOption(split(b.dataset.delOpt)); S.options = await API.options(); viewTeam(); } catch (e) { fail(e); }
