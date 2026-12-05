@@ -537,7 +537,7 @@ function viewAdd() {
         <label><span id="a-camp-l">Ad / campaign</span> <input name="campaign" autocomplete="off"></label></div>
       <div class="row"><label>City / area <input name="city"></label><label>Email (optional) <input name="email" type="email"></label></div>
       <label>Looking for <input name="requirement" placeholder="e.g. bathroom tiles, 3BHK flat"></label>
-      ${isMgr() ? `<label>Give to <select name="assigned_to"><option value="">Next person in turn (automatic)</option>${S.staff.filter((s) => s.active).map((s) => `<option value="${esc(s.id)}">${esc(s.full_name)}</option>`).join('')}</select></label>`
+      ${isMgr() ? `<label>Give to <select name="assigned_to"><option value="">Decide later (waits on Today), or next in turn if turned on</option>${S.staff.filter((s) => s.active).map((s) => `<option value="${esc(s.id)}">${esc(s.full_name)}</option>`).join('')}</select></label>`
         : '<p class="muted small">The lead will be yours.</p>'}
       <label>Next follow-up (optional) <input type="date" name="next_followup"></label>
       <label>Notes <textarea name="notes"></textarea></label>
@@ -642,7 +642,7 @@ function importPreview(rows, where) {
       <td style="text-align:left"><input type="checkbox" data-take="${i}" ${r.take ? 'checked' : ''}></td><td>${esc(r.name)} ${r.dup ? '<span class="pill dup">Already in app</span>' : ''}</td>
       <td>${esc(r.phone)}</td><td style="white-space:normal;text-align:left">${esc(r.campaign || '')}${r.requirement ? '<br><span class="muted small">' + esc(r.requirement) + '</span>' : ''}</td></tr>`).join('')}</tbody></table></div>
       <button class="primary wide" type="button" id="${where}-go" ${n ? '' : 'disabled'}>Add ${n} lead${n === 1 ? '' : 's'}</button>
-      <p class="muted small">New leads go to the next person in turn. Change who has a lead from its page.</p>`;
+      <p class="muted small">New leads wait on Today for the coordinator to hand out (or go in turn to people marked “in turn” on the team list).</p>`;
     el.querySelectorAll('[data-take]').forEach((c) => (c.onchange = () => { rows[c.dataset.take].take = c.checked; draw(); }));
     $(where + '-go').onclick = async (e) => {
       const b = e.target; b.disabled = true;
@@ -665,7 +665,7 @@ function staffForm(s) {
       <label>Phone <input name="phone" type="tel" value="${esc(s?.phone || '')}"></label>
       <label>Role <select name="role">${[['sales', 'Salesperson: sees only their own leads'], ['coordinator', 'Coordinator: sees all leads, hands them out'], ['admin', 'Admin: everything, plus the team list']]
         .map(([v, t]) => `<option value="${v}" ${(s?.role || 'sales') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-      <label class="check"><input type="checkbox" name="in_rotation" ${s ? (s.in_rotation ? 'checked' : '') : 'checked'}> Gets new leads in turn (round robin)</label>
+      <label class="check"><input type="checkbox" name="in_rotation" ${s?.in_rotation ? 'checked' : ''}> Gets new leads in turn (round robin)</label>
       ${s ? `<label class="check"><input type="checkbox" name="active" ${s.active ? 'checked' : ''}> Can use the app (untick when someone leaves)</label>` : ''}
       <div class="row" style="margin-top:12px"><button class="secondary" type="button" data-cancel>Cancel</button><button class="primary" type="submit">Save</button></div>
     </form>

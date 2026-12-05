@@ -17,7 +17,7 @@ create table public.staff (
   phone text,
   role text not null default 'sales' check (role in ('admin', 'coordinator', 'sales')),   -- coordinator: sees and hands out all leads
   active boolean not null default true,
-  in_rotation boolean not null default true,     -- gets Meta leads in turn
+  in_rotation boolean not null default false,    -- gets new leads in turn (off: the coordinator hands them out)
   last_assigned_at timestamptz,                  -- whose turn it is
   created_at timestamptz not null default now()
 );
